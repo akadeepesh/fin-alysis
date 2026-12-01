@@ -75,6 +75,9 @@ pnpm dev
 
 Open http://localhost:3000.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, checks, and pull request
+workflow.
+
 ### Environment variables
 
 Copy `.env.example` and set the values you need. Only the first is required.
