@@ -347,6 +347,8 @@ export default function Page() {
     // Keep the input in step with the company on screen. Without this, a deep
     // link rendered the requested company but left the default ticker in the
     // search box, which then looked up the wrong company as a suggestion.
+    // Known exception, tracked for refactor in the set-state-in-effect issue.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs the input to the URL symbol
     setSymbolInput(symbol);
   }, [symbol]);
 
@@ -358,6 +360,8 @@ export default function Page() {
     abortRef.current = controller;
     const id = ++requestId.current;
 
+    // Known exception, tracked for refactor in the set-state-in-effect issue.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the previous company before fetching
     setLoading(true);
     setMetrics(null);
     setNews(null);
@@ -400,6 +404,8 @@ export default function Page() {
     const query = symbolInput.trim();
 
     if (query.length < MIN_SUGGESTION_QUERY) {
+      // Known exception, tracked for refactor in the set-state-in-effect issue.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- closes suggestions for a short query
       clearSuggestions();
       return;
     }
