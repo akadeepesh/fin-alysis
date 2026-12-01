@@ -10,13 +10,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const store = new Map<string, string>();
 let storageThrows = false;
 
-vi.mock('@/lib/utils/disclaimer-storage', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/utils/disclaimer-storage')>(
-    '@/lib/utils/disclaimer-storage'
-  );
-  return actual;
-});
-
 describe('disclaimer acceptance', () => {
   beforeEach(() => {
     store.clear();
