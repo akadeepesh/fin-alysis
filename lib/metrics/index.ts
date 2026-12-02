@@ -37,6 +37,8 @@ export interface SectorProfile {
   roeWeak: number;
   roceStrong: number;
   roceWeak: number;
+  /** False where ROCE is not a meaningful measure, such as lenders. Scored when omitted. */
+  scoresRoce?: boolean;
 }
 
 const SECTOR_PROFILES: Record<SectorProfileKey, SectorProfile> = {
@@ -46,6 +48,9 @@ const SECTOR_PROFILES: Record<SectorProfileKey, SectorProfile> = {
     pbLow: 1, pbFair: 3, pbHigh: 5,
     roeStrong: 15, roeHealthy: 11, roeWeak: 8,
     roceStrong: 12, roceWeak: 8,
+    // A lender's capital is mostly borrowed money, so ROCE says little and sits
+    // near 6-8% for nearly every bank. Scoring it penalised the whole sector.
+    scoresRoce: false,
   },
   technology: {
     key: 'technology', label: 'Technology',
@@ -315,7 +320,7 @@ export function calculateBusinessQualityScore(
   fundamentals: StockFundamentals,
   profile: SectorProfile
 ): MetricScore {
-  return combine([
+  const specs: InputSpec[] = [
     {
       label: 'ROE',
       value: fundamentals.roe,
@@ -356,7 +361,11 @@ export function calculateBusinessQualityScore(
             : `Dividend yield is ${value.toFixed(2)}%`,
       }),
     },
-  ]);
+  ];
+
+  // Leave ROCE out entirely where it is not meaningful, so it neither moves the
+  // score nor shows as a missing figure.
+  return combine(profile.scoresRoce === false ? specs.filter((spec) => spec.label !== 'ROCE') : specs);
 }
 
 /** Raw market signals. Not a score: these are readings, not a judgement. */
