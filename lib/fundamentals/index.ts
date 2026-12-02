@@ -212,17 +212,36 @@ export function extractIndustry(html: string): string | null {
   return industry.length >= 2 ? industry : null;
 }
 
+const DATE_KEY = /data-date-key\s*=\s*["']([0-9]{4}-[0-9]{2}-[0-9]{2})["']/i;
+
+/** Header cells of a section's first table, with each column's date key. */
+function tableHeadings(section: string): { text: string; dateKey: string | null }[] {
+  const header = section.match(/<thead\b[^>]*>([\s\S]*?)<\/thead>/i)?.[1] ?? '';
+  return Array.from(header.matchAll(/<th\b([^>]*)>([\s\S]*?)<\/th>/gi)).map((cell) => ({
+    text: textOf(cell[2]),
+    dateKey: cell[1].match(DATE_KEY)?.[1] ?? null,
+  }));
+}
+
 /**
- * Most recent populated value in a labelled row of a financial table.
- * Annual columns run oldest to newest. Skip the trailing twelve-month column
- * and tolerate blank annual cells.
+ * Most recent populated annual cell in a labelled row of a financial table,
+ * with the date of the column it came from.
+ *
+ * Annual columns run oldest to newest. The trailing twelve-month column is
+ * skipped and blank annual cells are tolerated. The column's date is returned
+ * with the value so the reporting date shown beside a figure describes the
+ * same year as the figure, even when the latest year is blank or the TTM
+ * column carries a date of its own.
  */
-function latestTableValue(html: string, sectionId: string, label: string): number | null {
+function latestAnnualCell(
+  html: string,
+  sectionId: string,
+  label: string
+): { value: number; dateKey: string | null } | null {
   const section = sectionHtml(html, sectionId);
   if (!section) return null;
-  const header = section.match(/<thead\b[^>]*>([\s\S]*?)<\/thead>/i)?.[1] ?? '';
-  const headings = Array.from(header.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi));
-  const trailingIndex = headings.findIndex((cell) => textOf(cell[1]).toUpperCase() === 'TTM');
+  const headings = tableHeadings(section);
+  const trailingIndex = headings.findIndex((heading) => heading.text.toUpperCase() === 'TTM');
 
   for (const row of section.split(/<tr\b/i).slice(1)) {
     // Capture each cell's inner content rather than splitting on the tag, which
@@ -234,7 +253,7 @@ function latestTableValue(html: string, sectionId: string, label: string): numbe
     for (let index = cells.length - 1; index >= 1; index -= 1) {
       if (index === trailingIndex) continue;
       const value = parseNumber(textOf(cells[index]));
-      if (value !== null) return value;
+      if (value !== null) return { value, dateKey: headings[index]?.dateKey ?? null };
     }
     return null;
   }
@@ -244,17 +263,31 @@ function latestTableValue(html: string, sectionId: string, label: string): numbe
 
 /** Latest completed fiscal year EPS, in rupees per share. */
 export function extractAnnualEps(html: string): number | null {
-  return latestTableValue(html, 'profit-loss', 'EPS in Rs');
+  return latestAnnualCell(html, 'profit-loss', 'EPS in Rs')?.value ?? null;
 }
 
-/** Reporting date of the latest annual column, as YYYY-MM-DD. */
+/**
+ * Reporting date of the annual figures, as YYYY-MM-DD.
+ *
+ * This is the date of the column the annual EPS was read from, so the date and
+ * the EPS always describe the same year. Without an EPS row it falls back to
+ * the latest dated annual column, never the TTM column.
+ */
 export function extractPeriodEnd(html: string): string | null {
+  const eps = latestAnnualCell(html, 'profit-loss', 'EPS in Rs');
+  if (eps?.dateKey) return eps.dateKey;
+
   const section = sectionHtml(html, 'profit-loss');
   if (!section) return null;
 
+  const annual = tableHeadings(section)
+    .filter((heading) => heading.text.toUpperCase() !== 'TTM' && heading.dateKey !== null)
+    .map((heading) => heading.dateKey as string);
+  if (annual.length > 0) return annual[annual.length - 1];
+
+  // No header row at all: keep the original behaviour of the last date in the section.
   const keys = section.match(/data-date-key\s*=\s*["']([0-9]{4}-[0-9]{2}-[0-9]{2})["']/gi);
   if (!keys || keys.length === 0) return null;
-
   const last = keys[keys.length - 1].match(/["']([0-9]{4}-[0-9]{2}-[0-9]{2})["']/);
   return last ? last[1] : null;
 }
