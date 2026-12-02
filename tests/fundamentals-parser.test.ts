@@ -130,6 +130,35 @@ describe('extractAnnualEps and extractPeriodEnd', () => {
     expect(extractPeriodEnd(SCREENER_PROFITABLE)).toBe('2026-03-31');
     expect(extractPeriodEnd(SCREENER_NOT_A_COMPANY)).toBeNull();
   });
+
+  it('reports the date of the column the EPS came from, not a dated TTM column', () => {
+    const table = '<section id="profit-loss"><table><thead><tr><th></th>' +
+      '<th data-date-key="2025-03-31">Mar 2025</th><th data-date-key="2026-03-31">Mar 2026</th>' +
+      '<th data-date-key="2026-09-30"> TTM </th></tr></thead>' +
+      '<tbody><tr><td>EPS in Rs</td><td>7.5</td><td>8.1</td><td>8.9</td></tr></tbody></table></section>';
+
+    expect(extractAnnualEps(table)).toBe(8.1);
+    expect(extractPeriodEnd(table)).toBe('2026-03-31');
+  });
+
+  it('moves the date back with the EPS when the latest year is blank', () => {
+    const table = '<section id="profit-loss"><table><thead><tr><th></th>' +
+      '<th data-date-key="2025-03-31">Mar 2025</th><th data-date-key="2026-03-31">Mar 2026</th>' +
+      '<th> TTM </th></tr></thead>' +
+      '<tbody><tr><td>EPS in Rs</td><td>7.5</td><td></td><td>8.9</td></tr></tbody></table></section>';
+
+    expect(extractAnnualEps(table)).toBe(7.5);
+    expect(extractPeriodEnd(table)).toBe('2025-03-31');
+  });
+
+  it('falls back to the latest dated annual column when there is no EPS row', () => {
+    const table = '<section id="profit-loss"><table><thead><tr><th></th>' +
+      '<th data-date-key="2025-03-31">Mar 2025</th><th data-date-key="2026-03-31">Mar 2026</th>' +
+      '<th data-date-key="2026-09-30"> TTM </th></tr></thead>' +
+      '<tbody><tr><td>Sales</td><td>100</td><td>110</td><td>115</td></tr></tbody></table></section>';
+
+    expect(extractPeriodEnd(table)).toBe('2026-03-31');
+  });
 });
 
 describe('parseFundamentalsHtml', () => {
