@@ -153,6 +153,22 @@ describe('score construction', () => {
     expect(quality.missing).toEqual(['ROCE', 'Dividend yield']);
   });
 
+  it('does not score ROCE for banks, where it is not a meaningful measure', () => {
+    const bank = inferSectorProfile('Financial Services').profile;
+    const lowRoce = calculateBusinessQualityScore(fundamentals({ roe: 14, roce: 6.92, dividendYield: 1.81 }), bank);
+    const highRoce = calculateBusinessQualityScore(fundamentals({ roe: 14, roce: 20, dividendYield: 1.81 }), bank);
+
+    expect(lowRoce.considered).toBe(2);
+    expect(lowRoce.missing).not.toContain('ROCE');
+    expect(lowRoce.score).toBe(highRoce.score);
+    expect(lowRoce.score).toBe(58);
+  });
+
+  it('still scores ROCE outside banking', () => {
+    const tech = inferSectorProfile('Information Technology').profile;
+    expect(calculateBusinessQualityScore(fundamentals(), tech).considered).toBe(3);
+  });
+
   it('still scores a single available input but reports the shortfall', () => {
     const oneInput = fundamentals({ pbRatio: null, roe: null, roce: null, dividendYield: null });
     const valuation = calculateValuationScore(oneInput, inferSectorProfile('Information Technology').profile);
