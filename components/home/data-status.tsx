@@ -85,7 +85,12 @@ export function DataStatus({
   return (
     <div className="mt-2">
       <p className={`text-xs ${degraded ? "text-caution-ink" : FRESHNESS_TONE_CLASS[freshness?.tone ?? "unknown"]}`}>
-        {unknownSymbol ? "Outside the covered list, so nothing was looked up." : (freshness?.label ?? "No price retrieved")}
+        {/*
+          Without a price, the line above already says so ("No price could be
+          retrieved…", or that the ticker is not covered). Repeating it here read
+          as a second warning, so the trigger names what it opens instead.
+        */}
+        {freshness?.label ?? "Data sources"}
         <MetricExplanation metric="provenance" lines={detailLines} heading="For this page" />
       </p>
 
