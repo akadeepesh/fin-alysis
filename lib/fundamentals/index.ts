@@ -42,20 +42,32 @@ let active = 0;
 let lastStartedAt = 0;
 const waiting: (() => void)[] = [];
 
-async function withProviderSlot<T>(task: () => Promise<T>): Promise<T> {
+/**
+ * Run `task` holding one of MAX_CONCURRENT provider slots.
+ *
+ * A finishing task hands its slot straight to the next waiter instead of
+ * releasing it, so `active` never dips below the limit in between and a new
+ * caller cannot slip into the gap. Exported for tests.
+ */
+export async function withProviderSlot<T>(task: () => Promise<T>): Promise<T> {
   if (active >= MAX_CONCURRENT) {
     await new Promise<void>((resolve) => waiting.push(resolve));
+  } else {
+    active += 1;
   }
 
-  active += 1;
   try {
     const wait = MIN_GAP_MS - (Date.now() - lastStartedAt);
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     lastStartedAt = Date.now();
     return await task();
   } finally {
-    active -= 1;
-    waiting.shift()?.();
+    const next = waiting.shift();
+    if (next) {
+      next();
+    } else {
+      active -= 1;
+    }
   }
 }
 
