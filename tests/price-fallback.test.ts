@@ -113,4 +113,38 @@ describe('the end-of-day snapshot fallback', () => {
     const { price } = await fetchWithProviderDown();
     expect(price!.freshness.kind).not.toBe('live');
   });
+
+  it('prefers a newer cached quote over an older snapshot quote, even when the snapshot was just updated', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const now = Date.now();
+      // Another symbol touched the snapshot an hour ago, but this symbol's own close is five days old.
+      snapshotState.updatedAt = new Date(now - 60 * 60 * 1000).toISOString();
+      snapshotState.items = { RELIANCE: storedQuote(new Date(now - 5 * DAY_MS).toISOString()) };
+
+      // A three-day-old quote is still in the process cache.
+      const { default: cache } = await import('@/lib/cache');
+      vi.setSystemTime(now - 3 * DAY_MS);
+      cache.set('quote_v2_RELIANCE', storedQuote(new Date(now - 3 * DAY_MS).toISOString()), 60_000);
+      vi.setSystemTime(now);
+
+      const { price, provenance } = await fetchWithProviderDown();
+
+      expect(price).not.toBeNull();
+      expect(price!.freshness.kind).toBe('stale-cache');
+      expect(provenance.lastUpdated).not.toBe(snapshotState.updatedAt);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports the snapshot quote\'s own time, not the snapshot\'s, as last updated', async () => {
+    const quotedAt = new Date(Date.now() - 2 * DAY_MS).toISOString();
+    snapshotState.updatedAt = new Date().toISOString();
+    snapshotState.items = { RELIANCE: storedQuote(quotedAt) };
+
+    const { provenance } = await fetchWithProviderDown();
+
+    expect(new Date(provenance.lastUpdated as string | Date).toISOString()).toBe(quotedAt);
+  });
 });
