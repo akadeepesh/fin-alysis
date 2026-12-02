@@ -7,6 +7,8 @@ import { formatMultiple, formatPercent, formatRupees, formatSignedPercent } from
 import { MetricExplanation, ScoreExplanation } from "@/components/ui/metric-explanation";
 import { styleFor } from "./score-style";
 import { decideFigureCards } from "./figure-card-state";
+import { describeSignals } from "./signals-display";
+import type { NewsSummary } from "./signals-display";
 import type { EducationKey } from "@/lib/education";
 
 function Card({
@@ -34,9 +36,9 @@ function Card({
           <p className="mt-1 text-xs text-stone-500">{subtitle}</p>
         </div>
         {style ? (
-          <span className={`text-xs font-semibold ${style.text}`}>{style.label}</span>
+          <span className={`shrink-0 whitespace-nowrap text-xs font-semibold ${style.text}`}>{style.label}</span>
         ) : state ? (
-          <span className={`text-xs font-semibold ${state.text}`}>{state.label}</span>
+          <span className={`shrink-0 whitespace-nowrap text-xs font-semibold ${state.text}`}>{state.label}</span>
         ) : null}
       </div>
       {children}
@@ -50,9 +52,15 @@ function MetricRow({
   explain,
   tone,
   lines,
+  status,
 }: {
   label: string;
   value: string;
+  /**
+   * The value is a word about the data ("Not retrieved"), not a figure. It is
+   * set quieter than a figure so a gap never reads as a result.
+   */
+  status?: boolean;
   explain?: EducationKey;
   tone?: "up" | "down" | "flat";
   /** Company-specific lines for this row's own explanation. */
@@ -63,11 +71,17 @@ function MetricRow({
 
   return (
     <div className="flex items-center justify-between gap-3 text-sm">
-      <dt className="flex items-center text-stone-600">
+      <dt className="flex min-w-0 items-center text-stone-600">
         {label}
         {explain ? <MetricExplanation metric={explain} lines={lines} /> : null}
       </dt>
-      <dd className={`font-medium tabular-nums ${tone ? toneClass : "text-stone-800"}`}>{value}</dd>
+      <dd
+        className={`shrink-0 whitespace-nowrap text-right ${
+          status ? "text-stone-500" : `font-medium tabular-nums ${tone ? toneClass : "text-stone-800"}`
+        }`}
+      >
+        {value}
+      </dd>
     </div>
   );
 }
@@ -87,6 +101,7 @@ function ReadingBody({
   lines,
   note,
   missing,
+  emptyReason,
 }: {
   score: number | null;
   explain: EducationKey;
@@ -95,15 +110,18 @@ function ReadingBody({
   /** Shown under the bar in place of a coverage sentence. */
   note?: string;
   missing: string[];
+  /** Why there is no score, when the card knows better than `missing` can say. */
+  emptyReason?: string;
 }) {
   if (score === null) {
     return (
       <div className="mt-4">
         <p className="text-lg font-semibold text-stone-600">Not scored</p>
         <p className="mt-1 text-xs leading-relaxed text-stone-600">
-          {missing.length > 0
+          {emptyReason ??
+            (missing.length > 0
             ? `None of the figures this needs were published: ${missing.join(", ")}.`
-            : "Nothing needed to build this was available."}
+            : "Nothing needed to build this was available.")}
         </p>
       </div>
     );
@@ -133,26 +151,6 @@ function ReadingBody({
   );
 }
 
-/**
- * How far the news request got.
- *
- * `empty` and `unavailable` look identical if you only count articles, and the
- * difference matters: one says the provider answered and had nothing, the other
- * says the provider never answered. Collapsing them claims a retrieval that did
- * not happen.
- */
-export type NewsState = 'loading' | 'unavailable' | 'empty' | 'ok';
-
-export type NewsSummary = {
-  state: Exclude<NewsState, 'loading'>;
-  tone: "positive" | "negative" | "neutral" | "unknown";
-  articleCount: number;
-  /** The tone reads neutral because too few headlines carried a direction. */
-  toneThin?: boolean;
-  /** How many retrieved headlines carried a direction. */
-  directionalCount?: number;
-};
-
 function RecentSignalsCard({
   price,
   news,
@@ -167,7 +165,7 @@ function RecentSignalsCard({
   const signals = readMarketSignals(price);
   const change = signals.dailyChangePercent;
   const direction = change === null ? null : change > 0 ? "up" : change < 0 ? "down" : "flat";
-  const newsMissing = news !== null && (news.state === "unavailable" || news.state === "empty");
+  const display = describeSignals({ news, loading, unknownSymbol, priceRetrieved: price !== null });
 
   const toneReported = isToneReported(news);
   const reading = calculateSignalsScore(
@@ -211,6 +209,7 @@ function RecentSignalsCard({
             explain="recentSignals"
             style={signalStyle}
             missing={[]}
+            emptyReason={display.notScoredReason}
             note={`Built from ${reading.available} of 4 inputs.`}
             lines={[
               ...reading.notes,
@@ -223,51 +222,25 @@ function RecentSignalsCard({
               label="Session"
               explain="freshness"
               value={unknownSymbol ? "Not requested" : change === null ? "Not reported" : formatSignedPercent(change)}
+              status={unknownSymbol || change === null}
               tone={direction ?? "flat"}
             />
             <MetricRow
               label="News tone"
               explain="recentSignals"
-              // A neutral reading has two very different causes and the reader
-              // cannot tell them apart from the word: the coverage pointed both
-              // ways, or nothing in it pointed at all. The second is the commoner
-              // and belongs with the row it qualifies, not under the card.
-              lines={
-                news?.state === "ok" && news.tone === "neutral" && news.toneThin
-                  ? [
-                      `Only ${news.directionalCount ?? 0} of the ${news.articleCount} retrieved headlines carried a direction, which is too few to call a tone. Neutral here means thin coverage, not a balanced news picture.`,
-                    ]
-                  : undefined
-              }
-              value={
-                unknownSymbol
-                  ? "Not requested"
-                  : news === null
-                    ? loading
-                      ? "Looking…"
-                      : "Not retrieved"
-                    : news.state !== "ok"
-                      ? "Not retrieved"
-                      : news.tone === "unknown"
-                        ? "Not enough articles"
-                        : news.tone.charAt(0).toUpperCase() + news.tone.slice(1)
-              }
+              value={display.tone.text}
+              status={display.tone.status}
             />
             <MetricRow
               label="Articles found"
               explain="recentSignals"
-              value={news?.state === "ok" ? String(news.articleCount) : "—"}
+              value={display.articles.text}
+              status={display.articles.status}
             />
           </dl>
 
-          {newsMissing ? (
-            <p className="mt-3 text-xs leading-relaxed text-stone-600">
-              {news!.state === "unavailable"
-                ? "The news source did not answer, so no tone is reported. That is a retrieval failure, not a neutral reading."
-                : news!.articleCount > 0
-                  ? `Only ${news!.articleCount} headline${news!.articleCount === 1 ? "" : "s"} matched this company, which is too few to call a tone. That is a thin sample, not a neutral reading.`
-                  : "No headlines were retrieved, so no tone is reported. That is missing data, not a neutral reading."}
-            </p>
+          {display.newsNote ? (
+            <p className="mt-3 text-xs leading-relaxed text-stone-600">{display.newsNote}</p>
           ) : null}
         </>
       )}
@@ -322,7 +295,9 @@ export function AnalysisCards({
           title="Business quality"
           subtitle="Returns on equity, dividend yield and capital"
           topRule={decision.businessQuality ? qualityStyle.topRule : undefined}
-          style={decision.businessQuality ? qualityStyle : undefined}
+          // "Not scored" is said once, in the body. In the header it repeated the
+          // body and, being two words in a narrow corner, wrapped.
+          style={decision.businessQuality?.score != null ? qualityStyle : undefined}
         >
           {decision.businessQuality ? (
             <>
@@ -360,7 +335,7 @@ export function AnalysisCards({
           title="Valuation"
           subtitle="Price against earnings and net worth"
           topRule={decision.valuation ? valuationStyle.topRule : undefined}
-          style={decision.valuation ? valuationStyle : undefined}
+          style={decision.valuation?.score != null ? valuationStyle : undefined}
         >
           {decision.valuation ? (
             <>
