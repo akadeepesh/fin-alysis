@@ -110,7 +110,10 @@ export interface QuoteResult {
 function toPrice(quote: StoredQuote, freshness: StockPrice['freshness']): StockPrice {
   // One counter for the whole reliability story: how the price was obtained.
   increment('finalysis_price_freshness_total', {
-    kind: freshness.kind === 'daily-close' ? 'daily_close' : freshness.kind,
+    // Metric labels use underscores; freshness kinds use hyphens. Passing
+    // 'stale-cache' through unchanged made increment() throw, so the stale-cache
+    // fallback failed the request instead of serving the last known price.
+    kind: freshness.kind.replace('-', '_'),
   });
   return { ...quote, freshness };
 }
@@ -230,7 +233,7 @@ export async function fetchNSEQuote(
       ? snapshotItem
       : undefined;
 
-  if (stale && (!snapshotQuote || snapshotAge === null || stale.ageMs < snapshotAge)) {
+  if (stale && (!snapshotQuote || snapshotQuoteAge === null || stale.ageMs < snapshotQuoteAge)) {
     // Served successfully, but from a fallback. A reader sees an old price and
     // the page says so; this counter is how that is noticed from outside.
     increment('finalysis_cache_events_total', { cache: 'quote', event: 'stale_fallback' });
@@ -259,7 +262,7 @@ export async function fetchNSEQuote(
         // number on the page cannot drift from the number the code enforces.
         cacheTTL: `${Math.round(MAX_SNAPSHOT_AGE_MS / 86_400_000)}d`,
         cacheHit: true,
-        lastUpdated: snapshot?.updatedAt ?? null,
+        lastUpdated: snapshotQuote.quotedAt ?? snapshotQuote.fetchedAt,
         confidenceLevel: 'low',
         warnings: [
           `Live price unavailable (${liveError}). Showing the most recent end-of-day close.`,
